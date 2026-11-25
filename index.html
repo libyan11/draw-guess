@@ -1,0 +1,1231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>if("serviceWorker"in navigator&&location.protocol==="https:")addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102542">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Draw & Guess">
+<meta name="description" content="Draw &amp; Guess: take turns drawing a secret word on your phone while friends race to guess it. English or Arabic words. Free, no sign-up.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect x=%276%27 y=%276%27 width=%2752%27 height=%2752%27 rx=%2712%27 fill=%27%23fff%27/%3E%3Cpath d=%27M14 44c8-14 14 4 22-8s10-12 14-6%27 stroke=%27%232F80ED%27 stroke-width=%275%27 fill=%27none%27 stroke-linecap=%27round%27/%3E%3Ccircle cx=%2746%27 cy=%2720%27 r=%275%27 fill=%27%23FFCB47%27/%3E%3C/svg%3E">
+<title>Draw & Guess · Game Night</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;700;800&family=Manrope:wght@500;600;700;800&display=swap" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;700;800&family=Manrope:wght@500;600;700;800&display=swap"></noscript>
+<script>/* connection tools load in the background, so the page shows at once; room actions wait for NET */window.NET=Promise.all(['vendor/peerjs-1.5.4.min.js','vendor/mqtt-5.10.1.min.js'].map(function(s){return new Promise(function(r){var e=document.createElement('script');e.src=s;e.async=false;e.onload=e.onerror=function(){r()};document.head.appendChild(e)})})).then(function(){window.NET_DONE=1});</script>
+<script>/* Game Night mode: only on night links */if(/[?&]night=/.test(location.search))document.write('<script src="/night.js"><\/script>')</script>
+<style>
+/* Layout: a quiz-show stage. The question big in the middle, a countdown ring, your number pad underneath; the reveal draws everyone's guess on a line with the real answer. */
+:root {
+  --bg: #0D1A33;
+  --bg-2: #081022;
+  --bg-glow: #1B3566;
+  --panel: #12244A;
+  --shade: rgba(0, 0, 0, .24);
+  --ink: #F2F5FC;
+  --muted: #A3B1D1;
+  --line: rgba(242, 245, 252, .14);
+  --accent: #FF9F1C;
+  --accent-soft: rgba(255, 159, 28, .3);
+  --on-accent: #2B1600;
+  --mint: #5EE0B5;
+  --pink: #FF5E7E;
+  --danger: #FF8A9A;
+  --shadow: rgba(0, 0, 0, .5);
+  --backdrop: rgba(4, 9, 20, .78);
+  --f-display: 'Rubik', 'Trebuchet MS', system-ui, sans-serif;
+  --f-body: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image: radial-gradient(ellipse at 50% 30%, var(--bg-glow), var(--bg) 60%, var(--bg-2));
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 15px;
+  line-height: 1.4;
+  padding-left: max(14px, env(safe-area-inset-left, 0px));
+  padding-right: max(14px, env(safe-area-inset-right, 0px));
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; line-height: 1.1; font-weight: 800; text-wrap: balance; }
+
+.screen { min-height: 100%; display: grid; place-items: center; padding-block: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-bottom, 0px)); }
+.panel { width: min(100%, 460px); display: flex; flex-direction: column; gap: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 24px 20px; box-shadow: 0 20px 50px var(--shadow); }
+.logo { font-size: 34px; display: flex; align-items: center; gap: 12px; }
+.logo svg { width: 42px; height: 42px; flex: none; }
+.tagline { margin: 6px 0 0; color: var(--muted); }
+.block { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.block h3 { font-size: 17px; font-weight: 700; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row > * { min-width: 0; }
+.grow { flex: 1; }
+.input { font: inherit; font-size: 16px; min-height: 46px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); color: var(--ink); width: 100%; }
+.code-input { text-transform: uppercase; letter-spacing: .3em; font-weight: 800; }
+.msg { min-height: 20px; font-weight: 700; font-size: 13.5px; color: var(--muted); }
+.msg.err { color: var(--danger); }
+.note { font-size: 13px; color: var(--muted); margin: 0; }
+.eyebrow { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.room-code { font-family: var(--f-display); font-weight: 800; font-size: 48px; letter-spacing: .16em; color: var(--accent); line-height: 1; }
+.share { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.share code { background: var(--bg-2); border: 1px solid var(--line); padding: 6px 9px; border-radius: 8px; word-break: break-all; flex: 1; min-width: 0; font-family: var(--f-body); }
+.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plist li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--shade); border: 1px solid var(--line); }
+.plist .nm { font-weight: 800; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--mint); flex: none; }
+.dot.off { background: var(--danger); }
+.dot.cpu { background: var(--muted); }
+.x { border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 6px 12px; min-height: 36px; font-size: 13px; font-weight: 700; }
+.set-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.set-row label { flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 800; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.set-row select { min-height: 42px; padding: 6px 10px; }
+.btn { border-radius: 12px; padding: 12px 14px; font-weight: 800; font-size: 15px; border: 1px solid var(--line); background: var(--shade); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:not(:disabled):hover { filter: brightness(.93); }
+.ghost { background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; min-height: 38px; font-size: 13px; font-weight: 700; color: var(--ink); }
+@media (hover: hover) { .ghost:hover { border-color: var(--accent); } }
+
+/* Game */
+#app { height: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; padding-block: max(8px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-bottom, 0px)); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand h1 { font-size: 21px; }
+.brand p { margin: 1px 0 0; font-size: 11px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; font-weight: 700; }
+.net { color: var(--mint); }
+.net.warn { color: var(--accent); }
+.top-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+#btnMenu { display: none; }
+.menu-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.menu-list .btn { text-align: left; }
+
+.people { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.people::-webkit-scrollbar { display: none; }
+.who { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 10px; min-width: 70px; border-radius: 12px; background: var(--shade); border: 1px solid var(--line); }
+.who .n { font-weight: 800; font-size: 12.5px; max-width: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .s { font-family: var(--f-display); font-weight: 800; font-size: 17px; color: var(--accent); line-height: 1; }
+.who .t { font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.who.done { border-color: var(--mint); }
+.who.done .t { color: var(--mint); }
+.who.me { box-shadow: inset 0 0 0 1px var(--accent); }
+
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 8px 4px; overflow-y: auto; }
+.qno { font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.question { font-family: var(--f-display); font-weight: 800; font-size: 27px; line-height: 1.2; max-width: 22ch; text-wrap: balance; }
+.clock { --p: 1; width: 66px; height: 66px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--accent) calc(var(--p) * 360deg), rgba(255,255,255,.08) 0); position: relative; font-family: var(--f-display); font-weight: 800; font-size: 22px; }
+.clock::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: var(--bg); }
+.clock span { position: relative; }
+.clock.low { background: conic-gradient(var(--pink) calc(var(--p) * 360deg), rgba(255,255,255,.08) 0); }
+.answer-big { font-family: var(--f-display); font-weight: 800; font-size: 46px; color: var(--mint); line-height: 1; animation: pop .45s ease both; }
+.answer-note { font-size: 13px; color: var(--muted); font-weight: 600; max-width: 40ch; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* the number line on the reveal */
+.line { position: relative; width: 100%; max-width: 520px; height: 64px; margin: 6px 0 0; }
+.line .bar { position: absolute; left: 0; right: 0; top: 34px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.14); }
+.line .mark { position: absolute; top: 24px; width: 3px; height: 24px; margin-left: -1.5px; background: var(--mint); border-radius: 2px; }
+.line .mark b { position: absolute; top: 26px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--mint); white-space: nowrap; }
+.line .pin { position: absolute; top: 4px; transform: translateX(-50%); font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; max-width: 90px; overflow: hidden; text-overflow: ellipsis; animation: drop .5s ease both; }
+.line .pin.win { border-color: var(--accent); color: var(--accent); }
+.line .pin::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: var(--stem, 9px); background: var(--muted); margin-left: -1px; }
+@keyframes drop { from { transform: translate(-50%, -12px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+
+.results { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 5px; }
+.results li { display: grid; grid-template-columns: 26px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--shade); border: 1px solid var(--line); text-align: left; animation: pop .35s ease both; }
+.results li.me-row { border-color: var(--accent); }
+.results .rk { font-family: var(--f-display); font-weight: 800; color: var(--accent); }
+.results .nm { font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .nm small { display: block; color: var(--muted); font-weight: 600; font-size: 11.5px; }
+.results .g { font-variant-numeric: tabular-nums; font-weight: 800; }
+.results .pt { font-weight: 800; color: var(--mint); min-width: 30px; text-align: right; }
+.results .pt.zero { color: var(--muted); }
+
+.act { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+.act.mine { border-color: var(--accent); }
+.status { font-size: 15px; font-weight: 800; }
+.act.mine .status { color: var(--accent); }
+.sub { font-size: 13px; color: var(--muted); font-weight: 600; }
+.guess-form { display: flex; gap: 8px; }
+.guess-form .input { flex: 1; font-family: var(--f-display); font-size: 24px; font-weight: 800; text-align: center; letter-spacing: .02em; }
+.guess-form .btn { min-width: 110px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.actions .btn { flex: 1; }
+
+.log { font-size: 12.5px; color: var(--muted); }
+.log summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0; }
+.log ol { margin: 6px 0 0; padding: 8px 12px 8px 30px; max-height: 140px; overflow-y: auto; background: var(--shade); border-radius: 10px; border: 1px solid var(--line); }
+
+.modal { position: fixed; inset: 0; z-index: 20; background: var(--backdrop); display: grid; place-items: center; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.sheet { width: min(100%, 520px); max-height: 100%; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 22px 20px; box-shadow: 0 20px 50px var(--shadow); }
+.sheet h2 { font-size: 25px; margin-bottom: 4px; }
+.sheet h2 span { color: var(--accent); }
+.sheet .lede { color: var(--muted); margin: 0 0 14px; }
+.sheet ul.rules { margin: 0 0 16px; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.sheet ul.rules b { color: var(--accent); }
+.order { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.order li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--shade); border: 1px solid var(--line); }
+.order li.me-row { border-color: var(--accent); }
+.order .pl { font-family: var(--f-display); font-weight: 800; color: var(--accent); font-size: 18px; }
+.order .nm { font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order .pts { font-variant-numeric: tabular-nums; font-weight: 800; text-align: right; min-width: 52px; }
+.order .pts small { display: block; color: var(--muted); font-weight: 600; font-size: 11px; }
+.sheet-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+@media (max-width: 560px) {
+  #btnRules, #btnScores, #btnLeave { display: none; }
+  #btnMenu { display: inline-block; }
+  .room-code { font-size: 40px; }
+  .question { font-size: 23px; }
+  .answer-big { font-size: 40px; }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .brand p, .log { display: none; }
+  .question { font-size: 20px; }
+  .clock { width: 48px; height: 48px; font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Draw & Guess: a sketchbook on a deep blue desk */
+:root { --bg: #102542; --bg-2: #0A1830; --bg-glow: #1E4170; --panel: #163257; --accent: #FFCB47; --on-accent: #2B2000; --mint: #5EE6A8; --pink: #FF6F91; }
+#app { gap: 6px; }
+.dg-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mask { font-family: var(--f-display); font-weight: 800; font-size: 24px; letter-spacing: .18em; text-align: center; flex: 1; overflow-wrap: anywhere; }
+.mask.word { letter-spacing: .02em; color: var(--accent); }
+.mini-clock { font-family: var(--f-display); font-weight: 800; font-size: 20px; min-width: 46px; text-align: center; padding: 4px 8px; border-radius: 10px; background: var(--shade); border: 1px solid var(--line); }
+.mini-clock.low { color: var(--pink); border-color: var(--pink); }
+.board-wrap { position: relative; width: 100%; max-width: min(100%, 62vh); aspect-ratio: 1; margin: 0 auto; flex: none; }
+#pad { width: 100%; height: 100%; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.4); touch-action: none; display: block; }
+#pad.can { cursor: crosshair; }
+.overlay { position: absolute; inset: 0; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(10, 24, 48, .86); text-align: center; padding: 16px; }
+.overlay h2 { font-size: 24px; }
+.overlay .big { font-family: var(--f-display); font-weight: 800; font-size: 34px; color: var(--accent); overflow-wrap: anywhere; }
+.choices { display: flex; flex-direction: column; gap: 8px; width: min(100%, 280px); }
+.choices .btn { font-size: 18px; }
+.tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: center; }
+.sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); padding: 0; }
+.sw[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--accent); }
+.sz { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: var(--shade); display: grid; place-items: center; padding: 0; }
+.sz i { display: block; border-radius: 50%; background: var(--ink); }
+.sz[aria-pressed="true"] { border-color: var(--accent); }
+.tool { min-height: 34px; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--shade); font-weight: 800; font-size: 12.5px; color: var(--ink); }
+.chat { flex: 1; min-height: 60px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border-radius: 12px; background: var(--shade); border: 1px solid var(--line); font-size: 13.5px; }
+.chat p { margin: 0; overflow-wrap: anywhere; }
+.chat .nm { font-weight: 800; color: var(--muted); }
+.chat .right { color: var(--mint); font-weight: 800; }
+.chat .close { color: var(--accent); font-weight: 800; }
+.chat .sys { color: var(--muted); font-style: italic; }
+.guess-row { display: flex; gap: 8px; }
+.guess-row .input { flex: 1; min-height: 44px; }
+.people .who { min-width: 64px; }
+.who.drawing { border-color: var(--accent); }
+.who.got { border-color: var(--mint); }
+.who.got .t { color: var(--mint); }
+@media (max-height: 700px) { .board-wrap { max-width: min(100%, 52vh); } .mask { font-size: 20px; } }
+</style>
+
+<section class="screen" id="home" hidden>
+  <div class="panel">
+    <div>
+      <h1 class="logo"><span aria-hidden="true" style="font-size:38px">✏️</span>Draw &amp; Guess</h1>
+      <p class="tagline">Take turns drawing a secret word on your phone while everyone else races to guess it. Quick guesses score more.</p>
+    </div>
+    <label class="eyebrow" for="hName">Your name</label>
+    <input class="input" id="hName" maxlength="14" autocomplete="nickname" placeholder="Type your name" dir="auto">
+    <div class="block">
+      <h3>Play with friends</h3>
+      <div id="onlineBox" class="row" style="flex-direction: column; align-items: stretch;">
+        <button class="btn primary" id="hCreate" type="button">Create a room</button>
+        <form class="row" id="joinForm">
+          <input class="input code-input grow" id="hCode" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" style="width:auto">
+          <button class="btn" id="hJoin" type="submit">Join room</button>
+        </form>
+        <button class="btn" id="hReopen" type="button" hidden>Reopen your room</button>
+      </div>
+      <p class="note" id="onlineNote" hidden>Online rooms work on the website, not inside this preview: <a href="https://libyan11.github.io/draw-guess/" target="_blank" rel="noopener">libyan11.github.io/draw-guess</a></p>
+      <p class="note">2 to 10 players, each on their own phone. Best with 3 or more.</p>
+    </div>
+    <p class="msg" id="homeMsg" aria-live="polite"></p>
+    <div class="row"><button class="ghost" id="hRules" type="button">Rules</button></div>
+  </div>
+</section>
+
+<section class="screen" id="lobby" hidden>
+  <div class="panel">
+    <div>
+      <p class="eyebrow">Room code</p>
+      <div class="room-code" id="lCode">····</div>
+      <p class="note" id="lNet">Opening room…</p>
+    </div>
+    <div class="share">
+      <code id="lLink"></code>
+      <button class="ghost" id="lCopy" type="button">Copy link</button>
+    </div>
+    <p class="note" id="lCopyMsg" aria-live="polite"></p>
+    <div class="block">
+      <h3 id="lCount">Players</h3>
+      <ul class="plist" id="lPlayers"></ul>
+    </div>
+    <div class="block">
+      <h3>Settings</h3>
+      <div id="lSet"></div>
+      <button class="btn primary" id="lStart" type="button">Start game</button>
+      <p class="note" id="lNote"></p>
+    </div>
+    <div class="row"><button class="ghost" id="lRules" type="button">Rules</button><button class="ghost" id="lLeave" type="button">Leave room</button></div>
+  </div>
+</section>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">
+      <h1>Draw &amp; Guess</h1>
+      <p><span id="roundNo">Round 1</span> <span class="net" id="net"></span></p>
+    </div>
+    <div class="top-actions">
+      <button class="ghost" id="btnRules" type="button">Rules</button>
+      <button class="ghost" id="btnScores" type="button">Scores</button>
+      <button class="ghost" id="btnLeave" type="button">Leave</button>
+      <button class="ghost" id="btnMenu" type="button" aria-label="Menu: rules, scores, leave">Menu</button>
+    </div>
+  </header>
+  <section class="people" id="people" aria-label="Players and scores"></section>
+  <div class="dg-top"><div class="mask" id="mask" aria-live="polite"></div><div class="mini-clock" id="clock">0</div></div>
+  <div class="board-wrap">
+    <canvas id="pad" aria-label="Drawing board"></canvas>
+    <div class="overlay" id="over" hidden></div>
+  </div>
+  <div class="tools" id="tools" hidden></div>
+  <div class="chat" id="chat" aria-live="polite"></div>
+  <form class="guess-row" id="guessForm">
+    <input class="input" id="guessIn" maxlength="30" autocomplete="off" spellcheck="false" dir="auto" placeholder="Type your guess" enterkeyhint="send" aria-label="Your guess">
+    <button class="btn primary" type="submit">Guess</button>
+  </form>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= constants & helpers ================= */
+const MAX_PLAYERS = 10, MIN_PLAYERS = 2, CHOOSE_MS = 15000, REVEAL_MS = 5000;
+/* drawable words: the concrete categories of the shared word bank */
+const CATS = {
+  food: ['Food', 'Pizza,Banana,Chocolate,Bread,Rice,Soup,Ice cream,Burger,Pasta,Cheese,Egg,Apple,Watermelon,Popcorn,Honey,Salad,Cake,Coffee,Tea,Orange,Grapes,Sandwich,Falafel,Hummus,Dates,Couscous,Pancakes,Strawberry,Lemon,Carrot,Potato,Tomato,Olive,Cookie,Yogurt,Milk,Sushi,Shawarma,Donut,Chips'],
+  animals: ['Animals', 'Cat,Dog,Lion,Elephant,Giraffe,Camel,Horse,Monkey,Snake,Shark,Dolphin,Penguin,Eagle,Owl,Rabbit,Tiger,Bear,Zebra,Crocodile,Frog,Butterfly,Bee,Spider,Turtle,Kangaroo,Panda,Wolf,Fox,Cow,Sheep,Goat,Parrot,Octopus,Whale,Mouse,Ant,Deer,Bat,Peacock,Chicken'],
+  places: ['Places', 'Beach,Hospital,School,Airport,Library,Museum,Zoo,Cinema,Mosque,Restaurant,Supermarket,Park,Desert,Mountain,Gym,Bank,Hotel,Prison,Farm,Stadium,Kitchen,Bathroom,Market,Island,Forest,Castle,Train station,Swimming pool,Bakery,Barber shop,Police station,Office,Playground,Cave,Wedding hall,Car wash,Pharmacy,Petrol station,Garden,Hair salon'],
+  jobs: ['Jobs', 'Doctor,Teacher,Pilot,Chef,Police officer,Firefighter,Farmer,Dentist,Nurse,Engineer,Builder,Taxi driver,Barber,Tailor,Fisherman,Baker,Mechanic,Lawyer,Judge,Astronaut,Singer,Actor,Footballer,Photographer,Journalist,Soldier,Plumber,Electrician,Waiter,Cashier,Painter,Scientist,Programmer,Vet,Postman,Lifeguard,Magician,Detective,Shepherd,Carpenter'],
+  sports: ['Sports', 'Football,Basketball,Tennis,Swimming,Boxing,Running,Volleyball,Cycling,Golf,Karate,Skiing,Surfing,Horse riding,Wrestling,Table tennis,Bowling,Climbing,Ice skating,Baseball,Cricket,Handball,Diving,Fishing,Chess,Archery,Gymnastics,Rugby,Badminton,Hockey,Weightlifting,Fencing,Sailing,Darts,Snooker,Marathon,Yoga,Skateboarding,Rowing,Judo,Hiking'],
+  home: ['At home', 'Sofa,Bed,Fridge,Television,Pillow,Mirror,Lamp,Door,Window,Carpet,Clock,Oven,Washing machine,Toothbrush,Shower,Blanket,Chair,Table,Curtain,Spoon,Plate,Kettle,Phone charger,Remote control,Fan,Air conditioner,Broom,Towel,Key,Stairs,Bookshelf,Vacuum cleaner,Soap,Iron,Candle,Wardrobe,Doorbell,Microwave,Toaster,Dishwasher'],
+  transport: ['Transport', 'Car,Bus,Train,Plane,Bicycle,Motorbike,Boat,Ship,Helicopter,Taxi,Truck,Tractor,Rocket,Submarine,Scooter,Ambulance,Fire engine,Tram,Hot air balloon,Metro,Ferry,Jet ski,Canoe,Limousine,Police car,Cable car,Van,Spaceship,Sled,Yacht,Golf cart,Parachute,Escalator,Lift,Wheelchair,Pram,Roller skates,Horse cart,Bulldozer,Double-decker bus'],
+  nature: ['Nature & weather', 'Sun,Moon,Rain,Snow,Thunder,Rainbow,Volcano,River,Ocean,Tree,Flower,Cloud,Wind,Star,Sand,Rock,Waterfall,Lake,Earthquake,Fog,Ice,Fire,Storm,Grass,Leaf,Sunset,Lightning,Tornado,Palm tree,Rose,Cactus,Mushroom,Oasis,Glacier,Wave,Comet,Planet,Mud,Hail,Sky'],
+  clothes: ['Clothes & things you wear', 'Shirt,Trousers,Dress,Hat,Shoes,Socks,Jacket,Scarf,Gloves,Sunglasses,Watch,Ring,Necklace,Belt,Tie,Pyjamas,Hoodie,Jeans,Boots,Sandals,Cap,Suit,Swimsuit,Raincoat,Uniform,Backpack,Handbag,Earrings,Wallet,Umbrella,Slippers,Coat,Skirt,Sweater,Bracelet,Headphones,Crown,Mask,Apron,Abaya'],
+  world: ['Around the world', 'Egypt,Japan,Brazil,France,Italy,America,China,India,Mexico,Turkey,Libya,Morocco,Saudi Arabia,Dubai,London,Paris,New York,Tokyo,Cairo,Rome,Spain,Germany,Australia,Canada,Russia,Greece,Tunisia,Istanbul,Mecca,Venice,Switzerland,Argentina,Kenya,Iceland,Hawaii,Las Vegas,Antarctica,Sahara,North Pole,Amazon rainforest'],
+  fun: ['Fun & hobbies', 'Video games,Cooking,Reading,Drawing,Dancing,Singing,Camping,Gardening,Photography,Knitting,Jigsaw puzzle,Board games,Karaoke,Magic tricks,Shopping,Travelling,Painting,Guitar,Piano,Drums,Movies,Picnic,Barbecue,Birthday party,Wedding,Fireworks,Circus,Theme park,Roller coaster,Card games,Selfie,Social media,Podcast,Cartoons,Comics,Lego,Kite,Balloon,Treasure hunt,Hide and seek'],
+  school: ['School & work', 'Homework,Exam,Pencil,Eraser,Ruler,Notebook,Calculator,Classroom,Whiteboard,Lunchbox,Map,Globe,Scissors,Glue,Holidays,Timetable,Maths,Science,History,Art class,School bell,Break time,Graduation,Certificate,Laptop,Printer,Email,Meeting,Boss,Salary,Desk,Stapler,Projector,Dictionary,Alphabet,Microscope,Report card,Detention,Sports day,School bus'],
+  /* Arabic words: the comma between words is the Arabic comma */
+  'ar-food': ['أكل', 'بيتزا،موز،شوكولاتة،خبز،رز،آيس كريم،برغر،مكرونة،جبنة،بيض،تفاح،دلاع،فشار،عسل،سلطة،كيكة،قهوة،شاهي،برتقال،عنب،سندويتش،فلافل،حمص،تمر،فطاير،فراولة،ليمون،جزر،بطاطا،طماطم،زيتون،بسكويت،زبادي،حليب،شاورما،دونات،شيبس،بصل،فول،هريسة', 'ar'],
+  'ar-dishes': ['أكلات شعبية', 'بازين،كسكسي،عصبان،مبكبكة،شربة،رشدة،فتات،مقروض،غريبة،بسيسة،عصيدة،سفنز،زميطة،شكشوكة،طاجين،محشي،كبسة،منسف،مقلوبة،ملوخية،كفتة،بريك،طعمية،بقلاوة،كنافة،قطايف،معمول،لقيمات،تبولة،فتوش،مندي،حلوى شامية', 'ar'],
+  'ar-animals': ['حيوانات', 'قطة،كلب،أسد،فيل،زرافة،جمل،حصان،قرد،ثعبان،قرش،دولفين،بطريق،نسر،بومة،أرنب،نمر،دب،حمار وحشي،تمساح،ضفدع،فراشة،نحلة،عنكبوت،سلحفاة،كنغر،باندا،ذئب،ثعلب،بقرة،خروف،معزة،ببغاء،أخطبوط،حوت،فأر،نملة،غزال،خفاش،طاووس،دجاجة', 'ar'],
+  'ar-places': ['أماكن', 'بحر،مستشفى،مدرسة،مطار،مكتبة،متحف،حديقة حيوانات،سينما،جامع،مطعم،سوق،حديقة،صحراء،جبل،نادي رياضي،مصرف،فندق،سجن،مزرعة،ملعب،مطبخ،حمام،جزيرة،غابة،قلعة،محطة قطار،مسبح،مخبز،حلاق،مركز شرطة،مكتب،كهف،صالة أفراح،مغسلة سيارات،صيدلية،محطة بنزين،جامعة،مقهى،مول،شاطئ', 'ar'],
+  'ar-jobs': ['مهن', 'طبيب،معلم،طيار،طباخ،شرطي،رجل إطفاء،فلاح،طبيب أسنان،ممرض،مهندس،بنّاء،سائق تاكسي،خياط،صياد،خباز،ميكانيكي،محامي،قاضي،رائد فضاء،مغني،ممثل،لاعب كرة،مصور،صحفي،جندي،سباك،كهربائي،نادل،محاسب،رسام،عالم،مبرمج،طبيب بيطري،ساعي بريد،منقذ،ساحر،محقق،راعي غنم،نجار،حلاق', 'ar'],
+  'ar-sports': ['رياضة', 'كرة القدم،كرة السلة،تنس،سباحة،ملاكمة،جري،كرة الطائرة،دراجات،جولف،كاراتيه،تزلج،ركوب الأمواج،ركوب الخيل،مصارعة،تنس الطاولة،بولينج،تسلق،غوص،صيد السمك،شطرنج،رماية،جمباز،رجبي،بادمنتون،هوكي،رفع أثقال،مبارزة،إبحار،سنوكر،ماراثون،يوغا،تجديف،جودو،كرة اليد،سباق سيارات', 'ar'],
+  'ar-home': ['في البيت', 'كنبة،سرير،ثلاجة،تلفزيون،مخدة،مراية،مصباح،باب،شباك،سجادة،ساعة حائط،فرن،غسالة،فرشاة أسنان،دوش،بطانية،كرسي،طاولة،ستارة،ملعقة،صحن،غلاية،شاحن،ريموت،مروحة،مكيف،مكنسة،منشفة،مفتاح،درج،رف كتب،صابون،مكواة،شمعة،دولاب،جرس الباب،ميكروويف،محمصة،براد شاهي،كاسة', 'ar'],
+  'ar-transport': ['مواصلات', 'سيارة،حافلة،قطار،طيارة،دراجة،موتو،قارب،سفينة،هليكوبتر،تاكسي،شاحنة،جرار،صاروخ،غواصة،سكوتر،إسعاف،سيارة إطفاء،ترام،منطاد،مترو،عبّارة،جت سكي،سيارة شرطة،تلفريك،مركبة فضائية،يخت،مظلة هبوط،سلم كهربائي،مصعد،كرسي متحرك،عربة أطفال،حنطور،بلدوزر،ليموزين', 'ar'],
+  'ar-nature': ['طبيعة وطقس', 'شمس،قمر،مطر،ثلج،رعد،قوس قزح،بركان،نهر،محيط،شجرة،وردة،سحابة،ريح،نجمة،رمل،صخرة،شلال،بحيرة،زلزال،ضباب،جليد،نار،عاصفة،عشب،غروب،برق،إعصار،نخلة،صبار،فطر،واحة،موجة،مذنب،كوكب،طين،سماء،قبلي،كثبان رملية،قمر صناعي،بحر', 'ar'],
+  'ar-clothes': ['ملابس', 'قميص،سروال،فستان،قبعة،حذاء،جوارب،جاكيت،شال،قفازات،نظارة شمس،ساعة يد،خاتم،عقد،حزام،ربطة عنق،بيجامة،جينز،بوت،صندل،طاقية،بدلة،مايوه،معطف،زي مدرسي،شنطة ظهر،شنطة يد،حلق،محفظة،مظلة،شبشب،تنورة،كنزة،إسوارة،سماعات،تاج،عباية،جلابية،فرملة،شنّة،حولي', 'ar'],
+  'ar-world': ['حول العالم', 'مصر،اليابان،البرازيل،فرنسا،إيطاليا،أمريكا،الصين،الهند،المكسيك،تركيا،ليبيا،المغرب،السعودية،دبي،لندن،باريس،نيويورك،طوكيو،القاهرة،روما،إسبانيا،ألمانيا،أستراليا،كندا،روسيا،اليونان،تونس،إسطنبول،مكة،البندقية،سويسرا،الأرجنتين،طرابلس،بنغازي،مصراتة،القطب الشمالي،الصحراء الكبرى،الجزائر،قطر،لبنان', 'ar'],
+  'ar-fun': ['هوايات ومرح', 'ألعاب فيديو،طبخ،قراءة،رسم،رقص،غناء،تخييم،زراعة،تصوير،ألغاز،ألعاب ورق،كاراوكي،خدع سحرية،تسوق،سفر،بيانو،طبل،عود،أفلام،نزهة،شواء،عيد ميلاد،عرس،ألعاب نارية،سيرك،مدينة ملاهي،سيلفي،سوشيال ميديا،رسوم متحركة،ليغو،طائرة ورقية،بالون،بحث عن الكنز،غميضة،عيد،رمضان،سهرة،كرة قدم في الشارع', 'ar'],
+  'ar-school': ['مدرسة وشغل', 'واجب،امتحان،قلم رصاص،ممحاة،مسطرة،كراسة،آلة حاسبة،فصل،سبورة،خريطة،مقص،غراء،عطلة،جدول،رياضيات،علوم،تاريخ،جرس،فسحة،تخرج،شهادة،لابتوب،طابعة،إيميل،اجتماع،مدير،مرتب،مكتب،دباسة،قاموس،حروف،ميكروسكوب،نتيجة،حافلة المدرسة،حقيبة مدرسية،طباشير،معلمة،إذاعة مدرسية', 'ar']
+};
+Object.keys(CATS).forEach(k => { const [name, list, lang] = CATS[k]; CATS[k] = { name, lang: lang || 'en', words: list.split(lang === 'ar' ? '،' : ',') }; });
+const CAT_KEYS = Object.keys(CATS);
+const EN_KEYS = CAT_KEYS.filter(k => CATS[k].lang === 'en'), AR_KEYS = CAT_KEYS.filter(k => CATS[k].lang === 'ar');
+function norm(s) { return String(s || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9؀-ۿ]/g, ''); }
+const DRAW_EN = ['food', 'animals', 'home', 'transport', 'nature', 'clothes', 'sports', 'jobs', 'places'];
+const DRAW_AR = ['ar-food', 'ar-animals', 'ar-home', 'ar-transport', 'ar-nature', 'ar-clothes', 'ar-sports', 'ar-jobs', 'ar-places'];
+const COLORS = ['#1B1B1F', '#E5484D', '#F28C28', '#F5C518', '#2FA46B', '#2F80ED', '#8E54E9', '#8B5A2B', '#FFFFFF'];
+const SIZES = [4, 10, 22];
+const TIMES = [60, 80, 100, 120], ROUNDS = [1, 2, 3, 4];
+function fixOpts(o) { o = o || {}; return { lang: o.lang === 'ar' ? 'ar' : 'en', time: TIMES.includes(+o.time) ? +o.time : 80, rounds: ROUNDS.includes(+o.rounds) ? +o.rounds : 2 }; }
+function sameWord(a, b) { const al = s => s.length > 3 && s.startsWith('ال') ? s.slice(2) : s; const x = al(norm(a)), y = al(norm(b)); return !!x && (x === y || x === y + 's' || x + 's' === y || x === y + 'es'); }
+function lev(a, b) { const m = a.length, n = b.length; if (Math.abs(m - n) > 2) return 9; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; }
+function isClose(g, w) { const x = norm(g), y = norm(w); return y.length >= 4 && lev(x, y) === 1; }
+function maskOf(word, shown) { return [...word].map((ch, i) => /\s/.test(ch) ? ' ' : /[-'’]/.test(ch) ? ch : shown.includes(i) ? ch : '_').join(''); }
+
+const LS = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+const SS = (() => { try { return window.sessionStorage; } catch (e) { return null; } })();
+function getItem(st, k) { try { const v = st && st.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function setItem(st, k, v) { try { if (!st) return; if (v == null) st.removeItem(k); else st.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+const me = (() => { let id = getItem(SS, 'dg-id'); if (!id) { id = rid(); setItem(SS, 'dg-id', id); } return id; })();
+let myName = getItem(LS, 'dg-name') || '';
+const onlineOK = !/claude|anthropic/i.test(location.hostname) && location.protocol !== 'data:';
+
+let role = null, roomCode = '', S = null, V = null, timer = null, token = 0;
+let pickFor = '', shownOver = null, homeMsg = '', homeErr = false;
+let roomOpts = fixOpts(getItem(LS, 'dg-opts'));
+let localDeadline = 0, clockIv = 0;
+
+/* ================= game engine (runs on the host) ================= */
+function newPlayer(id, name) { return { id, name, online: true, score: 0, wins: 0 }; }
+function idxOf(pid) { return S.players.findIndex(p => p.id === pid); }
+function addLog() { /* the chat shows what happens */ }
+function present(i) { const p = S.players[i]; return p && p.online; }
+function baseState(mode, opts) {
+  return { v: 1, mode, hostId: me, players: [], waiting: [], phase: 'lobby', opts: fixOpts(opts), game: 0, round: 0, turn: 0, drawer: -1,
+    choices: [], word: '', shown: [], got: {}, deadline: 0, strokes: [], inkVer: 0, chat: [], seq: 0, used: [] };
+}
+function seatWaiting() { while (S.waiting.length && S.players.length < MAX_PLAYERS) { const w = S.waiting.shift(); const p = newPlayer(w.id, w.name); p.online = w.online !== false; S.players.push(p); } }
+function schedule(fn, ms) { clearTimeout(timer); const t = token; timer = setTimeout(() => { if (t === token) fn(); }, ms); }
+function say(kind, t, pi, only) { S.chat.push({ k: kind, t, pi: pi == null ? -1 : pi, only: only == null ? -1 : only, n: ++S.seq }); if (S.chat.length > 60) S.chat.shift(); }
+function newGame() {
+  seatWaiting();
+  S.game++; S.round = 1; S.turn = -1; S.chat = [];
+  S.players.forEach(p => { p.score = 0; });
+  nextTurn();
+}
+function nextTurn() {
+  token++; clearTimeout(timer);
+  const n = S.players.length;
+  /* everyone draws once a round, in seat order; away players are skipped */
+  for (let k = 0; k < n + 1; k++) {
+    S.turn++;
+    if (S.turn >= n) { S.turn = 0; S.round++; seatWaiting(); }
+    if (S.round > S.opts.rounds) { finish(); return; }
+    if (present(S.turn)) break;
+  }
+  S.drawer = S.turn;
+  const cats = S.opts.lang === 'ar' ? DRAW_AR : DRAW_EN;
+  const pool = [];
+  cats.forEach(k => CATS[k].words.forEach(w => { if (!S.used.includes(w)) pool.push(w); }));
+  S.choices = shuffle(pool).slice(0, 3);
+  S.word = ''; S.shown = []; S.got = {}; S.strokes = []; S.inkVer++;
+  S.phase = 'choose';
+  S.deadline = Date.now() + CHOOSE_MS;
+  say('sys', `${S.players[S.drawer].name} is choosing a word…`);
+  step();
+}
+function choose(pi, i) {
+  if (S.phase !== 'choose' || pi !== S.drawer) return;
+  const w = S.choices[+i];
+  if (!w) return;
+  S.word = w; S.used.push(w);
+  S.phase = 'draw';
+  S.deadline = Date.now() + S.opts.time * 1000;
+  say('sys', `${S.players[S.drawer].name} is drawing!`);
+  step();
+}
+function step() {
+  changed();
+  if (S.phase === 'choose') schedule(() => { if (S.phase === 'choose') choose(S.drawer, Math.floor(Math.random() * S.choices.length)); }, Math.max(0, S.deadline - Date.now()));
+  else if (S.phase === 'draw') schedule(tick, 1000);
+  else if (S.phase === 'reveal') schedule(() => { if (S.phase === 'reveal') nextTurn(); }, REVEAL_MS);
+}
+/* every second: give a letter as a hint at the halfway point and at three quarters; end when time is up */
+function tick() {
+  if (S.phase !== 'draw') return;
+  const total = S.opts.time * 1000, left = S.deadline - Date.now();
+  if (!present(S.drawer)) { say('sys', `${S.players[S.drawer].name} left, so the turn ends.`); endTurn(); return; }
+  if (left <= 0) { endTurn(); return; }
+  const letters = [...S.word].map((c, i) => i).filter(i => !/[\s\-'’]/.test(S.word[i]));
+  const want = left < total * 0.25 ? 2 : left < total * 0.5 ? 1 : 0;
+  const cap = Math.max(0, Math.floor(letters.length / 2) - 1);
+  if (S.shown.length < Math.min(want, cap)) {
+    const free = letters.filter(i => !S.shown.includes(i));
+    S.shown.push(free[Math.floor(Math.random() * free.length)]);
+    changed();
+  }
+  schedule(tick, 1000);
+}
+function guessers() { return S.players.map((p, i) => i).filter(i => i !== S.drawer && present(i)); }
+/* a right guess: 50 to 150 points by speed, +20 for the first; the drawer gets 20 for each */
+function guess(pi, text) {
+  if (S.phase !== 'draw' || pi < 0 || pi === S.drawer || S.got[pi] != null) return;
+  const t = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+  if (!t) return;
+  if (sameWord(t, S.word)) {
+    const total = S.opts.time * 1000, left = Math.max(0, S.deadline - Date.now());
+    const first = !Object.keys(S.got).length;
+    const pts = 50 + Math.round(100 * left / total) + (first ? 20 : 0);
+    S.got[pi] = pts;
+    S.players[pi].score += pts;
+    S.players[S.drawer].score += 20;
+    say('right', `${S.players[pi].name} guessed it! +${pts}`, pi);
+    if (guessers().every(i => S.got[i] != null)) { endTurn(); return; }
+    /* once most have it, the clock speeds up */
+    if (Object.keys(S.got).length >= Math.ceil(guessers().length / 2)) S.deadline = Math.min(S.deadline, Date.now() + 20000);
+    changed();
+    return;
+  }
+  say('guess', t, pi);
+  if (isClose(t, S.word)) say('close', `${t} is so close!`, pi, pi);
+  changed();
+}
+function endTurn() {
+  token++; clearTimeout(timer);
+  S.phase = 'reveal';
+  say('sys', `The word was "${S.word}".`);
+  step();
+}
+function finish() {
+  token++; clearTimeout(timer);
+  S.phase = 'over'; S.drawer = -1;
+  const top = Math.max(...S.players.map(p => p.score));
+  S.players.forEach(p => { if (p.score === top) p.wins++; });
+  say('sys', `Game over! ${S.players.filter(p => p.score === top).map(p => p.name).join(' and ')} wins.`);
+  changed();
+}
+/* ink: the drawer's pen strokes. They go straight to every other phone, without resending the whole game. */
+function ink(pi, seg) {
+  if (S.phase !== 'draw' || pi !== S.drawer || !seg || typeof seg !== 'object') return;
+  const p = Array.isArray(seg.p) ? seg.p.slice(0, 400).map(x => Math.max(0, Math.min(1000, Math.round(+x) || 0))) : [];
+  if (p.length < 2) return;
+  const clean = { id: String(seg.id || '').slice(0, 16), c: COLORS.includes(seg.c) ? seg.c : COLORS[0], w: SIZES.includes(+seg.w) ? +seg.w : SIZES[0], p, n: +seg.n || 0 };
+  const st = S.strokes.find(s => s.id === clean.id);
+  if (st) { if (clean.n > st.n) { st.p = st.p.concat(p.slice(2)); st.n = clean.n; } }
+  else { if (S.strokes.length > 600) return; S.strokes.push({ id: clean.id, c: clean.c, w: clean.w, p: p.slice(), n: clean.n }); }
+  conns.forEach(c => { if (c.open && c.pid && c.pid !== S.players[S.drawer].id) { try { c.send({ t: 'ink', seg: clean, ver: S.inkVer }); } catch (e) { /* dropped */ } } });
+  if (pi !== idxOf(me)) drawSeg(clean);
+}
+function handleAct(pid, act, data) {
+  if (!S) return;
+  data = data || {};
+  const pi = idxOf(pid);
+  const isHost = pid === S.hostId;
+  if (act === 'ink') { ink(pi, data.seg); return; }
+  if (act === 'guess') { guess(pi, data.t); return; }
+  if (act === 'choose') { choose(pi, data.i); return; }
+  if (act === 'undo' || act === 'clear') {
+    if (S.phase !== 'draw' || pi !== S.drawer) return;
+    if (act === 'undo') S.strokes.pop(); else S.strokes = [];
+    S.inkVer++;
+    changed();
+    return;
+  }
+  if (!isHost) return;
+  if (act === 'remove') {
+    if (S.phase !== 'lobby' || data.id === S.hostId) return;
+    const i = idxOf(data.id); if (i < 0) return;
+    S.players.splice(i, 1);
+    conns.forEach(c => { if (c.pid === data.id) { try { c.send({ t: 'kicked' }); } catch (e) { /* gone */ } } });
+    changed();
+  } else if (act === 'settings') { if (S.phase !== 'lobby') return; S.opts = fixOpts(data); changed(); }
+  else if (act === 'start') { if (S.phase !== 'lobby' || S.players.length < MIN_PLAYERS) return; newGame(); }
+  else if (act === 'skip') { if (S.phase === 'draw') endTurn(); else if (S.phase === 'reveal') nextTurn(); }
+  else if (act === 'next') { if (S.phase === 'over') newGame(); }
+  else if (act === 'lobby') { if (S.phase !== 'over') return; seatWaiting(); S.phase = 'lobby'; changed(); }
+}
+/* the word is only on the drawer's phone (and on the phones that already guessed it) */
+function viewFor(pid) {
+  const idx = S.players.findIndex(p => p.id === pid);
+  const knows = idx === S.drawer || S.got[idx] != null || S.phase === 'reveal' || S.phase === 'over';
+  const v = JSON.parse(JSON.stringify({ mode: S.mode, phase: S.phase, opts: S.opts, game: S.game, round: S.round, drawer: S.drawer, inkVer: S.inkVer, strokes: S.strokes, hostId: S.hostId, waiting: S.waiting.map(w => w.name) }));
+  v.me = idx;
+  v.left = S.phase === 'draw' || S.phase === 'choose' ? Math.max(0, S.deadline - Date.now()) : 0;
+  v.word = knows ? S.word : null;
+  v.mask = S.word ? maskOf(S.word, S.shown) : '';
+  v.choices = idx === S.drawer && S.phase === 'choose' ? S.choices.slice() : null;
+  v.got = Object.assign({}, S.got);
+  v.players = S.players.map(p => ({ id: p.id, name: p.name, online: p.online, score: p.score, wins: p.wins }));
+  const iKnow = idx === S.drawer || S.got[idx] != null;
+  v.chat = S.chat.filter(m => (m.only < 0 || m.only === idx) && (m.k !== 'guess' || iKnow || S.got[m.pi] == null)).slice(-30);
+  return v;
+}
+/* Game Night: who placed where when a match ends (null while it is still going) */
+function nightRank() {
+  if (S.phase !== 'over') return null;
+  const d = [...new Set(S.players.map(p => p.score))].sort((a, b) => b - a);
+  return S.players.map(p => ({ name: p.name, place: d.indexOf(p.score) }));
+}
+function changed() {
+  if (role === 'host') broadcast();
+  if (role === 'host' && window.GN) GN.report(nightRank());
+  if (role === 'host') { V = viewFor(me); setItem(LS, 'dg-host', { code: roomCode, S }); }
+  render();
+}
+
+/* ================= networking (host-authoritative rooms) =================
+   A direct phone-to-phone link (PeerJS) is tried first. Public MQTT relays carry the same
+   messages as a backup when a network blocks the direct link. */
+const PEER_PREFIX = 'gamenight-draw-room-';
+const RELAYS = [
+  ['wss://public.cloud.shiftr.io:443', { username: 'public', password: 'public' }],
+  ['wss://broker.hivemq.com:8884/mqtt', {}],
+  ['wss://broker.emqx.io:8084/mqtt', {}]
+];
+const RELAY_ROOT = 'gamenight-draw-v1/';
+let peer = null, hostConn = null, link = null, everConnected = false;
+const conns = new Set(), relayConns = new Map();
+let stateSeq = 0, hostSess = '', lastState = { hs: null, sv: 0 };
+let fallbackTimer = 0, giveUpTimer = 0, retryTimer = 0, helloIv = 0, beatIv = 0, lastHostMsg = 0;
+const relay = { clients: [], seq: 0, sess: '', seen: new Map() };
+
+function netReady() { return typeof Peer !== 'undefined' || typeof mqtt !== 'undefined'; }
+let netWait = false;
+function waitNet(fn) { if (window.NET_DONE) return false; if (!netWait) { netWait = true; NET.then(() => { netWait = false; fn(); }); } return true; }
+function newCode() { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ'; let c = ''; for (let i = 0; i < 4; i++) c += a[Math.floor(Math.random() * a.length)]; return c; }
+function peerIdFor(code) { return PEER_PREFIX + code.toLowerCase(); }
+function roomTopic(rest) { return 'room/' + roomCode.toLowerCase() + '/' + rest; }
+let netText = '', netWarn = false;
+function setNet(text, warn) { netText = text || ''; netWarn = !!warn; renderNet(); }
+
+function relayStart(listen, onMsg) {
+  relayStop();
+  if (typeof mqtt === 'undefined') return;
+  relay.sess = Math.random().toString(36).slice(2, 8);
+  const topic = RELAY_ROOT + listen;
+  relay.clients = RELAYS.map(([url, o]) => {
+    let c;
+    try { c = mqtt.connect(url, Object.assign({}, o, { clientId: 'dg-' + me + '-' + Math.random().toString(36).slice(2, 6), connectTimeout: 10000, reconnectPeriod: 4000, keepalive: 30 })); }
+    catch (e) { return null; }
+    c.on('connect', () => c.subscribe(topic));
+    c.on('message', (t, buf) => {
+      let env; try { env = JSON.parse(buf.toString()); } catch (e) { return; }
+      if (!env || !env.id || env.f === me || relay.seen.has(env.id)) return;
+      relay.seen.set(env.id, 1);
+      if (relay.seen.size > 600) relay.seen.delete(relay.seen.keys().next().value);
+      onMsg(env.m, String(env.f || ''));
+    });
+    c.on('error', () => {});
+    return c;
+  }).filter(Boolean);
+}
+function relaySend(to, m) {
+  const env = JSON.stringify({ f: me, id: me + '.' + relay.sess + '.' + (++relay.seq), m });
+  relay.clients.forEach(c => { if (c.connected) { try { c.publish(RELAY_ROOT + to, env); } catch (e) { /* skip */ } } });
+}
+function relayStop() {
+  relay.clients.forEach(c => { try { c.end(true); } catch (e) { /* skip */ } });
+  relay.clients = []; relay.seen.clear();
+}
+
+/* ---- host ---- */
+function broadcast() {
+  const sv = ++stateSeq;
+  conns.forEach(c => { if (c.open && c.pid) { try { c.send({ t: 'state', v: viewFor(c.pid), hs: hostSess, sv }); } catch (e) { /* dropped */ } } });
+}
+function startHostRelay() {
+  relayConns.clear();
+  relayStart(roomTopic('host'), (m, f) => {
+    if (role !== 'host' || !m || !f) return;
+    let c = relayConns.get(f);
+    if (!c) {
+      if (m.t !== 'hello') return;
+      c = { relay: true, from: f, pid: null, open: true, seen: 0, send: x => relaySend(roomTopic('g/' + f), x), close() { this.open = false; } };
+      relayConns.set(f, c);
+    }
+    c.seen = Date.now();
+    if (m.t !== 'ping') hostReceive(c, m);
+  });
+  clearInterval(beatIv);
+  /* every guest pings every 5s; anyone silent for 15-20s is treated as gone, and the computer covers their turns */
+  beatIv = setInterval(() => {
+    const now = Date.now();
+    relayConns.forEach((c, f) => { if (now - c.seen > 20000) { relayConns.delete(f); c.open = false; hostDrop(c); } });
+    conns.forEach(c => {
+      if (!c.relay && c.seen && now - c.seen > 15000) { try { c.close(); } catch (e) { /* skip */ } hostDrop(c); }
+      else { try { c.send({ t: 'ping' }); } catch (e) { /* skip */ } }
+    });
+  }, 5000);
+}
+function openHostPeer(attempt) {
+  attempt = attempt || 0;
+  if (typeof Peer === 'undefined') { setNet('Room open · backup link'); return; }
+  setNet('Opening room…', true);
+  peer = new Peer(peerIdFor(roomCode), { debug: 1 });
+  peer.on('open', () => setNet('Room open'));
+  peer.on('connection', c => {
+    c.on('data', m => hostReceive(c, m));
+    c.on('close', () => hostDrop(c));
+    c.on('error', () => hostDrop(c));
+  });
+  peer.on('disconnected', () => { setNet('Reconnecting…', true); setTimeout(() => { try { if (peer && !peer.destroyed) peer.reconnect(); } catch (e) { /* skip */ } }, 1500); });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id' && attempt < 12) {
+      setNet('Reopening room…', true);
+      try { peer.destroy(); } catch (x) { /* skip */ }
+      setTimeout(() => { if (role === 'host') openHostPeer(attempt + 1); }, 3000);
+    } else if (e.type !== 'peer-unavailable') setNet('Connection problem (' + e.type + ')', true);
+  });
+}
+function hostReceive(c, m) {
+  if (!m || typeof m !== 'object' || !S) return;
+  c.seen = Date.now();
+  if (m.t === 'ping') return;
+  if (m.t === 'away' && c.pid) {
+    conns.delete(c);
+    const p = S.players.find(x => x.id === c.pid);
+    if (p) p.online = false;
+    const w = S.waiting.find(x => x.id === c.pid);
+    if (w) w.online = false;
+    afterPresence();
+    return;
+  }
+  if (m.t === 'hello') {
+    const pid = String(m.cid || '').slice(0, 24);
+    if (!pid || pid === S.hostId) { try { c.close(); } catch (e) { /* skip */ } return; }
+    const name = String(m.name || '').trim().slice(0, 14) || 'Player';
+    c.pid = pid; conns.add(c);
+    let p = S.players.find(x => x.id === pid);
+    if (!p) {
+      p = S.players.find(x => !x.bot && !x.online && x.id !== S.hostId && x.name.toLowerCase() === name.toLowerCase());
+      if (p) p.id = pid;
+    }
+    if (p) { p.name = name; p.online = true; afterPresence(); return; }
+    const w = S.waiting.find(x => x.id === pid);
+    if (w) { w.name = name; w.online = true; changed(); return; }
+    if (S.phase === 'lobby') {
+      if (S.players.length < MAX_PLAYERS) S.players.push(newPlayer(pid, name, false));
+      else {
+        const b = S.players.map(x => x.bot).lastIndexOf(true);
+        if (b < 0) { try { c.send({ t: 'full' }); } catch (e) { /* skip */ } conns.delete(c); return; }
+        S.players[b] = newPlayer(pid, name, false);
+      }
+    } else S.waiting.push({ id: pid, name, online: true });
+    addLog(`${name} joined the room.`);
+    changed();
+    return;
+  }
+  if (m.t === 'bye' && c.pid) {
+    const i = idxOf(c.pid);
+    if (S.phase === 'lobby' && i >= 0) S.players.splice(i, 1);
+    S.waiting = S.waiting.filter(w => w.id !== c.pid);
+    conns.delete(c);
+    if (S.phase !== 'lobby' && i >= 0 && S.players[i] && S.players[i].id === c.pid) { S.players[i].online = false; afterPresence(); return; }
+    changed();
+    return;
+  }
+  if (m.t === 'act' && c.pid) handleAct(c.pid, String(m.act), m.data);
+}
+function hostDrop(c) {
+  if (!conns.has(c)) return;
+  conns.delete(c);
+  if (c.pid && ![...conns].some(x => x.pid === c.pid)) {
+    const p = S && S.players.find(x => x.id === c.pid);
+    if (p) p.online = false;
+    const w = S && S.waiting.find(x => x.id === c.pid);
+    if (w) w.online = false;
+    afterPresence();
+  }
+}
+function afterPresence() {
+  if (!S) return;
+  step();
+}
+function normalizeHost() {
+  S.players.forEach(p => { if (!p.bot) p.online = p.id === me; });
+  S.waiting.forEach(w => { w.online = false; });
+  token++; clearTimeout(timer);
+  if (S.phase !== 'lobby') step();
+}
+
+/* ---- guest ---- */
+function joinRoom(code) {
+  role = 'guest'; roomCode = code; V = null; everConnected = false; link = null; lastState = { hs: null, sv: 0 };
+  homeMsg = 'Connecting to room ' + code + '…'; homeErr = false;
+  render();
+  setNet('Connecting…', true);
+  relayStart(roomTopic('g/' + me), guestRelayMsg);
+  clearTimeout(fallbackTimer); fallbackTimer = setTimeout(useRelay, 4000);
+  clearTimeout(giveUpTimer);
+  giveUpTimer = setTimeout(() => {
+    if (role === 'guest' && !everConnected) leave(`Couldn't reach room ${code}. Check the code, and that the host still has the game open.`);
+  }, 25000);
+  clearInterval(beatIv);
+  beatIv = setInterval(() => {
+    if (role !== 'guest' || !link || !hostConn) return;
+    try { hostConn.send({ t: 'ping' }); } catch (e) { /* skip */ }
+    if (Date.now() - lastHostMsg > 16000) {
+      setNet('Lost the host. Reconnecting…', true);
+      if (link === 'relay') hostConn.send({ t: 'hello', cid: me, name: myName });
+      else { link = null; hostConn = null; lastHostMsg = Date.now(); retryLater(); useRelay(); }
+    }
+  }, 5000);
+  if (typeof Peer === 'undefined') { useRelay(); return; }
+  peer = new Peer({ debug: 1 });
+  peer.on('open', connectHost);
+  peer.on('disconnected', () => { setTimeout(() => { try { if (peer && !peer.destroyed) peer.reconnect(); } catch (e) { /* skip */ } }, 1500); });
+  peer.on('error', e => {
+    if (link === 'relay') return;
+    useRelay();
+    setNet(e.type === 'peer-unavailable' ? (everConnected ? 'Host not reachable. Retrying…' : 'Trying another way to reach the room…') : 'Connection problem. Retrying…', true);
+    retryLater();
+  });
+}
+function linked(how) {
+  everConnected = true; link = how; clearTimeout(giveUpTimer); lastHostMsg = Date.now();
+  setNet('Connected' + (how === 'relay' ? ' · backup link' : ''));
+  setItem(LS, 'dg-guest', { code: roomCode });
+}
+function useRelay() {
+  if (role !== 'guest' || link === 'peer' || helloIv) return;
+  const hello = () => {
+    if (role !== 'guest' || link) { clearInterval(helloIv); helloIv = 0; return; }
+    relaySend(roomTopic('host'), { t: 'hello', cid: me, name: myName });
+  };
+  helloIv = setInterval(hello, 2000); hello();
+}
+function relayHostConn() { return { relay: true, open: true, send: m => relaySend(roomTopic('host'), m) }; }
+function guestRelayMsg(m) {
+  if (role !== 'guest' || !m) return;
+  lastHostMsg = Date.now();
+  if (m.t !== 'state' && m.t !== 'ink' && m.t !== 'full' && m.t !== 'kicked' && m.t !== 'closed') return;
+  if (m.t === 'state' && link !== 'peer' && link !== 'relay') { hostConn = relayHostConn(); linked('relay'); }
+  else if (link === 'relay') setNet('Connected · backup link');
+  if (link === 'relay' || m.t !== 'state') guestMsg(m);
+}
+function guestMsg(m) {
+  if (!m) return;
+  if (m.t === 'full') { leave('That room is full. Rooms hold 10 players.'); return; }
+  if (m.t === 'kicked') { leave('The host removed you from the room.'); return; }
+  if (m.t === 'closed') { leave('The host closed the room.'); return; }
+  if (m.t === 'ink') { if (V && m.ver === V.inkVer && m.seg) drawSeg(m.seg); return; } /* live pen strokes from the drawer */
+  if (m.t !== 'state') return;
+  if (m.hs === lastState.hs && m.sv <= lastState.sv) return;
+  lastState = { hs: m.hs, sv: m.sv };
+  V = m.v;
+  render();
+}
+function connectHost() {
+  if (!peer || peer.destroyed || role !== 'guest') return;
+  const c = peer.connect(peerIdFor(roomCode), { reliable: true });
+  if (!link) hostConn = c;
+  c.on('open', () => { hostConn = c; c.send({ t: 'hello', cid: me, name: myName }); linked('peer'); });
+  c.on('data', m => { if (link === 'peer' && hostConn === c) { lastHostMsg = Date.now(); guestMsg(m); } });
+  c.on('close', () => {
+    if (role === 'guest' && hostConn === c) { link = null; hostConn = null; setNet('Lost the host. Reconnecting…', true); retryLater(); useRelay(); }
+  });
+}
+function retryLater() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    if (!peer || peer.destroyed || role !== 'guest') return;
+    if (peer.disconnected) { try { peer.reconnect(); } catch (e) { /* skip */ } setTimeout(connectHost, 1500); }
+    else connectHost();
+  }, 2500);
+}
+
+/* ---- shared ---- */
+function act(name, data) {
+  if (role === 'guest') { if (hostConn && hostConn.open) hostConn.send({ t: 'act', act: name, data }); }
+  else if (S) handleAct(me, name, data);
+}
+
+function leave(msg) {
+  if (role === 'guest' && hostConn && hostConn.open) { try { hostConn.send({ t: 'bye' }); } catch (e) { /* skip */ } }
+  if (role === 'host') conns.forEach(c => { try { c.send({ t: 'closed' }); } catch (e) { /* skip */ } });
+  token++; clearTimeout(timer);
+  clearTimeout(retryTimer); clearTimeout(fallbackTimer); clearTimeout(giveUpTimer); clearInterval(helloIv); clearInterval(beatIv); helloIv = 0;
+  const p = peer; setTimeout(() => { try { p && p.destroy(); } catch (e) { /* skip */ } }, 300);
+  setTimeout(relayStop, 300);
+  relayConns.clear(); conns.clear(); link = null; peer = null; hostConn = null;
+  if (role === 'host') setItem(LS, 'dg-host', null);
+  if (role === 'guest') setItem(LS, 'dg-guest', null);
+  role = null; S = null; V = null; roomCode = ''; pickFor = ''; shownOver = null;
+  homeMsg = msg || ''; homeErr = !!msg;
+  setNet('');
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  closeModal();
+  render();
+}
+
+/* ================= drawing on the board ================= */
+const pad = $('pad'), ctx = pad.getContext('2d');
+let local = { ver: -1, strokes: [] }, seenSeg = {};
+let pen = { c: COLORS[0], w: SIZES[0] }, cur = null, sent = 0, sendT = 0, nSeg = 0;
+function fitPad() {
+  const r = pad.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (w && (pad.width !== w || pad.height !== h)) { pad.width = w; pad.height = h; redraw(); }
+}
+function strokePath(s, from) {
+  const k = pad.width / 1000;
+  ctx.strokeStyle = s.c; ctx.lineWidth = s.w * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const p = s.p;
+  const start = Math.max(0, (from || 0) - 2);
+  ctx.moveTo(p[start] * k, p[start + 1] * k);
+  if (p.length - start <= 2) ctx.lineTo(p[start] * k + 0.1, p[start + 1] * k);
+  for (let i = start + 2; i < p.length; i += 2) ctx.lineTo(p[i] * k, p[i + 1] * k);
+  ctx.stroke();
+}
+function redraw() {
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pad.width, pad.height);
+  local.strokes.forEach(s => strokePath(s, 0));
+}
+/* a piece of a stroke from the drawer: add it and draw only the new bit */
+function drawSeg(seg) {
+  const key = seg.id + ':' + seg.n;
+  if (seenSeg[key]) return;
+  seenSeg[key] = 1;
+  let st = local.strokes.find(s => s.id === seg.id);
+  if (st) { const from = st.p.length; st.p = st.p.concat(seg.p.slice(2)); strokePath(st, from); }
+  else { st = { id: seg.id, c: seg.c, w: seg.w, p: seg.p.slice() }; local.strokes.push(st); strokePath(st, 0); }
+}
+function syncInk() {
+  if (!V) return;
+  const amDrawer = V.drawer === V.me && V.phase === 'draw';
+  const pts = st => st.reduce((s, x) => s + x.p.length, 0);
+  if (V.inkVer !== local.ver || (!amDrawer && pts(V.strokes) > pts(local.strokes))) {
+    local = { ver: V.inkVer, strokes: JSON.parse(JSON.stringify(V.strokes)) };
+    seenSeg = {};
+    redraw();
+  }
+}
+function canDraw() { return !!(V && V.phase === 'draw' && V.drawer === V.me); }
+function padPoint(e) { const r = pad.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 1000), Math.round((e.clientY - r.top) / r.height * 1000)]; }
+function flush() {
+  clearTimeout(sendT); sendT = 0;
+  if (!cur || cur.p.length <= sent) return;
+  const from = Math.max(0, sent - 2);
+  const seg = { id: cur.id, c: cur.c, w: cur.w, p: cur.p.slice(from), n: ++nSeg };
+  sent = cur.p.length;
+  act('ink', { seg });
+}
+pad.addEventListener('pointerdown', e => {
+  if (!canDraw()) return;
+  e.preventDefault();
+  pad.setPointerCapture(e.pointerId);
+  const [x, y] = padPoint(e);
+  cur = { id: rid().slice(0, 10), c: pen.c, w: pen.w, p: [x, y] }; sent = 0;
+  local.strokes.push(cur);
+  strokePath(cur, 0);
+});
+pad.addEventListener('pointermove', e => {
+  if (!cur || !canDraw()) return;
+  const [x, y] = padPoint(e);
+  const p = cur.p, lx = p[p.length - 2], ly = p[p.length - 1];
+  if (Math.abs(x - lx) + Math.abs(y - ly) < 4) return;
+  p.push(x, y);
+  strokePath(cur, p.length - 2);
+  if (!sendT) sendT = setTimeout(flush, 60);
+});
+function penUp() { if (!cur) return; flush(); cur = null; }
+pad.addEventListener('pointerup', penUp);
+pad.addEventListener('pointercancel', penUp);
+window.addEventListener('resize', fitPad);
+
+/* ================= rendering ================= */
+function isRoomHost() { return role === 'host'; }
+function myTurn() { return !!(V && ((V.phase === 'choose' && V.drawer === V.me) || V.phase === 'draw' && V.me >= 0 && (V.drawer === V.me || V.got[V.me] == null))); }
+function render() {
+  const screen = !role || (role === 'guest' && !V) ? 'home' : V && V.phase === 'lobby' ? 'lobby' : 'game';
+  if (screen !== 'game') document.title = 'Draw & Guess · Game Night';
+  $('home').hidden = screen !== 'home';
+  $('lobby').hidden = screen !== 'lobby';
+  $('app').hidden = screen !== 'game';
+  if (screen === 'home') renderHome(); else if (screen === 'lobby') renderLobby(); else renderGame();
+}
+function renderNet() {
+  const el = $('net');
+  el.textContent = role === 'host' || role === 'guest' ? `· Room ${roomCode} · ${netText}` : '';
+  el.className = 'net' + (netWarn ? ' warn' : '');
+  $('lNet').textContent = netText || ' ';
+}
+function renderHome() {
+  if (document.activeElement !== $('hName') && !$('hName').value) $('hName').value = myName;
+  $('onlineBox').hidden = !onlineOK;
+  $('onlineNote').hidden = onlineOK;
+  const savedHost = getItem(LS, 'dg-host');
+  $('hReopen').hidden = !(savedHost && savedHost.code && role !== 'guest');
+  if (savedHost && savedHost.code) $('hReopen').textContent = `Reopen your room ${savedHost.code}`;
+  $('hCreate').disabled = $('hJoin').disabled = role === 'guest';
+  const m = $('homeMsg'); m.textContent = homeMsg; m.className = 'msg' + (homeErr ? ' err' : '');
+}
+function settingsHTML(o, edit) {
+  const dis = edit ? '' : ' disabled';
+  return `<p class="eyebrow">Words</p><div class="row"><button class="btn${o.lang === 'en' ? ' primary' : ''}" type="button" data-lang="en"${dis}>English</button><button class="btn${o.lang === 'ar' ? ' primary' : ''}" type="button" data-lang="ar"${dis}>العربية</button></div>
+    <div class="set-row" style="margin-top:10px"><label>Rounds <select class="input" data-opt="rounds"${dis}>${ROUNDS.map(n => `<option value="${n}"${o.rounds === n ? ' selected' : ''}>${n} (everyone draws ${n === 1 ? 'once' : n + ' times'})</option>`).join('')}</select></label>
+    <label>Time to draw <select class="input" data-opt="time"${dis}>${TIMES.map(n => `<option value="${n}"${o.time === n ? ' selected' : ''}>${n} seconds</option>`).join('')}</select></label></div>`;
+}
+function shareLink() { return location.origin + location.pathname + '#' + roomCode; }
+function renderLobby() {
+  renderNet();
+  $('lCode').textContent = roomCode;
+  $('lLink').textContent = shareLink();
+  $('lCopy').textContent = navigator.share ? 'Share link' : 'Copy link';
+  const host = role === 'host';
+  const n = V.players.length;
+  $('lCount').textContent = `Players (${n} of ${MAX_PLAYERS})`;
+  $('lPlayers').innerHTML = V.players.map(p => {
+    const tag = p.id === V.hostId ? 'Host' : p.online ? '' : 'Away';
+    const rm = host && p.id !== V.hostId ? `<button class="x" type="button" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button>` : '';
+    return `<li><span class="dot ${p.online ? '' : 'off'}" aria-hidden="true"></span><span class="nm" dir="auto">${esc(p.name)}${p.id === me ? ' (you)' : ''}</span><span class="note">${tag}</span>${rm}</li>`;
+  }).join('') + (V.waiting.length ? `<li><span class="nm note">Waiting: ${esc(V.waiting.join(', '))}</span></li>` : '');
+  $('lSet').innerHTML = settingsHTML(V.opts, host);
+  $('lStart').hidden = !host;
+  $('lStart').disabled = n < MIN_PLAYERS;
+  $('lNote').textContent = host ? (n < MIN_PLAYERS ? 'You need at least 2 players. Share the code with your friends.' : 'Ready when you are. More friends can still join with the code.') : 'Waiting for the host to start.';
+}
+function renderGame() {
+  if (!V) return;
+  renderNet();
+  if (V.phase !== 'over' && $('sheet').dataset.kind === 'results') closeModal();
+  $('roundNo').textContent = `Round ${Math.min(V.round, V.opts.rounds)} of ${V.opts.rounds}`;
+  if (V.phase === 'draw' || V.phase === 'choose') { localDeadline = Date.now() + V.left; if (!clockIv) clockIv = setInterval(drawClock, 250); }
+  else { clearInterval(clockIv); clockIv = 0; $('clock').textContent = '—'; $('clock').classList.remove('low'); }
+  fitPad(); syncInk();
+  renderPeople(); renderTop(); renderOverlay(); renderTools(); renderChat();
+  const guessing = V.phase === 'draw' && V.me >= 0 && V.drawer !== V.me && V.got[V.me] == null;
+  $('guessForm').hidden = !(V.phase === 'draw' && V.drawer !== V.me);
+  $('guessIn').disabled = !guessing;
+  $('guessIn').placeholder = guessing ? 'Type your guess' : V.got[V.me] != null ? 'You got it! Wait for the others…' : '';
+  pad.classList.toggle('can', canDraw());
+  document.title = myTurn() ? (V.drawer === V.me ? 'Your turn to draw · Draw & Guess' : 'Guess! · Draw & Guess') : 'Draw & Guess · Game Night';
+  if (V.phase === 'over' && shownOver !== V.game) { shownOver = V.game; setTimeout(() => { if (V && V.phase === 'over' && $('modal').hidden) openResults(); }, 1800); }
+}
+function drawClock() {
+  if (!V || !localDeadline) return;
+  const s = Math.max(0, Math.ceil((localDeadline - Date.now()) / 1000));
+  $('clock').textContent = s;
+  $('clock').classList.toggle('low', s <= 10 && V.phase === 'draw');
+}
+function renderPeople() {
+  $('people').innerHTML = V.players.map((p, i) => {
+    const t = i === V.drawer ? 'Drawing' : V.got[i] != null ? 'Got it' : !p.online ? 'Away' : i === V.me ? 'You' : '';
+    return `<div class="who${i === V.drawer ? ' drawing' : ''}${V.got[i] != null ? ' got' : ''}${i === V.me ? ' me' : ''}"><span class="n" dir="auto">${esc(p.name)}</span><span class="s">${p.score}</span><span class="t">${t || '&nbsp;'}</span></div>`;
+  }).join('');
+}
+function renderTop() {
+  const m = $('mask');
+  if (V.phase === 'draw' && V.word) { m.textContent = V.word; m.className = 'mask word'; m.setAttribute('dir', 'auto'); }
+  else if (V.phase === 'draw') { m.textContent = V.mask; m.className = 'mask'; m.setAttribute('dir', 'auto'); m.setAttribute('aria-label', `${[...V.mask].filter(c => c !== ' ').length} letters`); }
+  else if (V.phase === 'choose') { m.textContent = V.drawer === V.me ? 'Pick a word' : `${V.players[V.drawer].name} is choosing…`; m.className = 'mask word'; }
+  else m.textContent = '';
+}
+function renderOverlay() {
+  const o = $('over');
+  let html = '';
+  if (V.phase === 'choose') {
+    html = V.choices ? `<h2>Your turn to draw!</h2><p class="note">Pick a word:</p><div class="choices">${V.choices.map((w, i) => `<button class="btn primary" type="button" data-choose="${i}" dir="auto">${esc(w)}</button>`).join('')}</div>`
+      : `<h2 dir="auto">${esc(V.players[V.drawer].name)}</h2><p class="note">is choosing a word to draw…</p>`;
+  } else if (V.phase === 'reveal') {
+    const n = Object.keys(V.got).length;
+    html = `<p class="note">The word was</p><div class="big" dir="auto">${esc(V.word || '')}</div><p class="note">${n ? n + ' guessed it' : 'Nobody guessed it'}.${isRoomHost() ? '' : ' Next turn in a moment.'}</p>${isRoomHost() ? '<button class="btn" type="button" id="aSkip">Next turn now</button>' : ''}`;
+  } else if (V.phase === 'over') {
+    const top = Math.max(...V.players.map(p => p.score));
+    const w = V.players.filter(p => p.score === top);
+    html = `<h2>${w.some(p => p.id === me) ? 'You win!' : esc(w.map(p => p.name).join(' & ')) + ' win' + (w.length > 1 ? '' : 's') + '!'}</h2><p class="note">${top} points.</p><div class="row"><button class="btn" type="button" id="aResults">Results</button>${isRoomHost() ? '<button class="btn primary" type="button" id="aNew">Play again</button>' : ''}</div>`;
+  }
+  if (o.dataset.k !== html) { o.innerHTML = html; o.dataset.k = html; }
+  o.hidden = !html;
+}
+function renderTools() {
+  const t = $('tools');
+  const show = canDraw();
+  t.hidden = !show;
+  if (!show) return;
+  const html = COLORS.map(c => `<button class="sw" type="button" data-color="${c}" style="background:${c}" aria-pressed="${pen.c === c}" aria-label="${c === '#FFFFFF' ? 'Eraser' : 'Colour'}"></button>`).join('') +
+    SIZES.map(s => `<button class="sz" type="button" data-size="${s}" aria-pressed="${pen.w === s}" aria-label="Pen size ${s}"><i style="width:${Math.max(4, s * 0.8)}px;height:${Math.max(4, s * 0.8)}px"></i></button>`).join('') +
+    `<button class="tool" type="button" id="tUndo">Undo</button><button class="tool" type="button" id="tClear">Clear</button>${isRoomHost() ? '<button class="tool" type="button" id="aSkip">End turn</button>' : ''}`;
+  if (t.dataset.k !== html) { t.innerHTML = html; t.dataset.k = html; }
+}
+let lastChat = '';
+function renderChat() {
+  const c = $('chat');
+  const key = V.chat.map(m => m.n).join(',');
+  if (key === lastChat) return;
+  lastChat = key;
+  c.innerHTML = V.chat.map(m => {
+    const who = m.pi >= 0 && V.players[m.pi] ? `<span class="nm" dir="auto">${esc(V.players[m.pi].name)}:</span> ` : '';
+    if (m.k === 'guess') return `<p>${who}<span dir="auto">${esc(m.t)}</span></p>`;
+    return `<p class="${m.k === 'right' ? 'right' : m.k === 'close' ? 'close' : 'sys'}" dir="auto">${esc(m.t)}</p>`;
+  }).join('');
+  c.scrollTop = c.scrollHeight;
+}
+
+/* ================= modals ================= */
+function openModal(html, kind) { $('sheet').innerHTML = html; $('sheet').dataset.kind = kind || ''; $('modal').hidden = false; const f = $('sheet').querySelector('button, input, select'); if (f && kind !== 'results') f.focus(); }
+function closeModal() { $('modal').hidden = true; $('sheet').innerHTML = ''; $('sheet').dataset.kind = ''; }
+function openRules() {
+  openModal(`<h2>How to <span>play</span></h2>
+  <p class="lede">Take turns drawing. Everyone else guesses.</p>
+  <ul class="rules">
+    <li><b>Drawing.</b> On your turn, pick one of three words and draw it. No letters or numbers! Use colours, pen sizes, the eraser (white), Undo and Clear.</li>
+    <li><b>Guessing.</b> Everyone else types guesses. Wrong guesses show up for everyone. A guess that's nearly right tells only you "so close!".</li>
+    <li><b>Hints.</b> At half time a letter of the word appears, and another at three quarters.</li>
+    <li><b>Points.</b> A right guess scores 50 to 150, more the quicker you are, and the first one gets 20 extra. The drawer gets 20 for every right guess. Once half the players have it, the clock drops to 20 seconds.</li>
+    <li><b>Rounds.</b> Everyone draws once per round. Most points at the end wins.</li>
+  </ul>
+  <div class="sheet-actions"><button class="btn primary" type="button" data-close>Got it</button></div>`);
+}
+function openResults() {
+  if (!V || V.phase !== 'over') return;
+  const order = V.players.map((p, i) => i).sort((a, b) => V.players[b].score - V.players[a].score);
+  const top = V.players[order[0]].score, winners = order.filter(i => V.players[i].score === top);
+  const host = isRoomHost();
+  const btns = host ? `<button class="btn" type="button" data-close>Look at the board</button><button class="btn" type="button" id="mLobby">Back to lobby</button><button class="btn primary" type="button" id="mNew">Play again</button>` : '<button class="btn primary" type="button" data-close>Close</button>';
+  openModal(`<h2>${winners.includes(V.me) ? 'You <span>win!</span>' : esc(winners.map(i => V.players[i].name).join(' & ')) + ' <span>win' + (winners.length > 1 ? '' : 's') + '</span>'}</h2>
+    <p class="lede">After ${V.opts.rounds} round${V.opts.rounds === 1 ? '' : 's'}.${host ? '' : ' The host starts the next game.'}</p>
+    <ol class="order">${order.map((i, k) => { const p = V.players[i]; return `<li class="${i === V.me ? 'me-row' : ''}"><span class="pl">${k + 1}</span><span class="nm" dir="auto">${esc(p.name)}</span><span class="pts">${p.score}<small>points</small></span></li>`; }).join('')}</ol>
+    <div class="sheet-actions">${btns}</div>`, 'results');
+}
+function openScores() {
+  if (!V) return;
+  const order = V.players.map((p, i) => i).sort((a, b) => V.players[b].score - V.players[a].score);
+  openModal(`<h2>Table <span>scores</span></h2><p class="lede">Points this game, and games won at this table.</p>
+    <ol class="order">${order.map((i, k) => { const p = V.players[i]; return `<li class="${i === V.me ? 'me-row' : ''}"><span class="pl">${k + 1}</span><span class="nm" dir="auto">${esc(p.name)}</span><span class="pts">${p.score}<small>${p.wins} win${p.wins === 1 ? '' : 's'}</small></span></li>`; }).join('')}</ol>
+    <div class="sheet-actions"><button class="btn primary" type="button" data-close>Close</button></div>`);
+}
+function openLeave() {
+  const msg = role === 'host' ? 'This closes the room for everyone in it.' : 'You can rejoin with the same code and name.';
+  openModal(`<h2>${role === 'host' ? 'Close the <span>room</span>?' : 'Leave the <span>room</span>?'}</h2><p class="lede">${msg}</p>
+    <div class="sheet-actions"><button class="btn" type="button" data-close>Stay</button><button class="btn primary" type="button" id="mLeave">${role === 'host' ? 'Close room' : 'Leave'}</button></div>`);
+}
+
+/* ================= starting things ================= */
+function readName() {
+  const v = ($('hName').value || '').trim().slice(0, 14);
+  if (!v) { homeMsg = 'Type your name first.'; homeErr = true; renderHome(); $('hName').focus(); return false; }
+  myName = v; setItem(LS, 'dg-name', v);
+  return true;
+}
+function createRoom() {
+  if (!readName()) return;
+  if (waitNet(createRoom)) return;
+  if (!netReady()) { homeMsg = "Couldn't load the connection tools. Check your internet and reload."; homeErr = true; renderHome(); return; }
+  role = 'host'; roomCode = (window.GN && GN.code()) || newCode(); hostSess = rid(); shownOver = null;
+  S = baseState('room', roomOpts);
+  S.used = getItem(LS, 'dg-used') || [];
+  S.players.push(newPlayer(me, myName));
+  history.replaceState(null, '', '#' + roomCode);
+  openHostPeer(); startHostRelay();
+  changed();
+}
+function reopenRoom() {
+  const g = getItem(LS, 'dg-host');
+  if (!g || !g.S) return;
+  if (!readName()) return;
+  if (waitNet(reopenRoom)) return;
+  if (!netReady()) { homeMsg = "Couldn't load the connection tools. Check your internet and reload."; homeErr = true; renderHome(); return; }
+  role = 'host'; roomCode = g.code; hostSess = rid(); S = g.S;
+  const hp = S.players.find(p => p.id === S.hostId) || S.players[0];
+  if (hp) { hp.id = me; hp.name = myName; }
+  S.hostId = me; shownOver = null;
+  if (S.phase === 'draw' || S.phase === 'choose') S.deadline = Math.max(S.deadline, Date.now() + 15000);
+  history.replaceState(null, '', '#' + roomCode);
+  openHostPeer(); startHostRelay();
+  normalizeHost();
+  changed();
+}
+function joinFromForm() {
+  if (!readName()) return;
+  const code = ($('hCode').value || '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (code.length !== 4) { homeMsg = 'Room codes are 4 letters.'; homeErr = true; renderHome(); return; }
+  if (waitNet(joinFromForm)) return;
+  if (!netReady()) { homeMsg = "Couldn't load the connection tools. Check your internet and reload."; homeErr = true; renderHome(); return; }
+  history.replaceState(null, '', '#' + code);
+  pickFor = ''; shownOver = null;
+  joinRoom(code);
+}
+setInterval(() => { if (S && S.used) setItem(LS, 'dg-used', S.used.slice(-300)); }, 5000);
+
+/* ================= events ================= */
+$('hCreate').addEventListener('click', createRoom);
+$('hReopen').addEventListener('click', reopenRoom);
+$('joinForm').addEventListener('submit', e => { e.preventDefault(); joinFromForm(); });
+$('hRules').addEventListener('click', openRules);
+$('hName').addEventListener('input', () => { if (homeErr) { homeMsg = ''; homeErr = false; $('homeMsg').textContent = ''; } });
+function sendSettings(o) { roomOpts = o; setItem(LS, 'dg-opts', o); act('settings', o); }
+$('lSet').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (!b || role !== 'host') return; const o = fixOpts(V.opts); o.lang = b.dataset.lang; sendSettings(o); });
+$('lSet').addEventListener('change', e => { const s = e.target.closest('[data-opt]'); if (!s || role !== 'host') return; const o = fixOpts(V.opts); o[s.dataset.opt] = +s.value; sendSettings(o); });
+$('lStart').addEventListener('click', () => act('start'));
+$('lPlayers').addEventListener('click', e => { const b = e.target.closest('[data-remove]'); if (b) act('remove', { id: b.dataset.remove }); });
+$('lRules').addEventListener('click', openRules);
+$('lLeave').addEventListener('click', openLeave);
+$('lCopy').addEventListener('click', () => {
+  const link = shareLink(), msg = $('lCopyMsg');
+  const done = t => { msg.textContent = t; setTimeout(() => { msg.textContent = ''; }, 2500); };
+  if (navigator.share) { navigator.share({ title: 'Draw & Guess', text: `Join my Draw & Guess room. Code: ${roomCode}`, url: link }).catch(() => {}); return; }
+  const pickText = () => { const r = document.createRange(); r.selectNodeContents($('lLink')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); done('Link selected. Copy it from here.'); };
+  try { navigator.clipboard.writeText(link).then(() => done('Link copied. Send it to your friends.'), pickText); } catch (e) { pickText(); }
+});
+$('over').addEventListener('click', e => {
+  const c = e.target.closest('[data-choose]');
+  if (c) { act('choose', { i: +c.dataset.choose }); return; }
+  if (e.target.closest('#aSkip')) act('skip');
+  else if (e.target.closest('#aNew')) { closeModal(); act('next'); }
+  else if (e.target.closest('#aResults')) openResults();
+});
+$('tools').addEventListener('click', e => {
+  const c = e.target.closest('[data-color]'), s = e.target.closest('[data-size]');
+  if (c) { pen.c = c.dataset.color; if (pen.c === '#FFFFFF' && pen.w < SIZES[1]) pen.w = SIZES[2]; renderTools(); }
+  else if (s) { pen.w = +s.dataset.size; renderTools(); }
+  else if (e.target.closest('#tUndo')) act('undo');
+  else if (e.target.closest('#tClear')) act('clear');
+  else if (e.target.closest('#aSkip')) act('skip');
+});
+$('guessForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('guessIn').value.trim();
+  if (!t || !V || V.phase !== 'draw') return;
+  act('guess', { t });
+  $('guessIn').value = '';
+});
+$('btnRules').addEventListener('click', openRules);
+$('btnScores').addEventListener('click', openScores);
+$('btnLeave').addEventListener('click', openLeave);
+$('btnMenu').addEventListener('click', () => {
+  openModal(`<h2>Menu</h2><div class="menu-list">
+      <button class="btn" type="button" id="mmRules">Rules</button>
+      <button class="btn" type="button" id="mmScores">Scores</button>
+      ${V && V.phase === 'over' ? '<button class="btn" type="button" id="mmResults">Results</button>' : ''}
+      <button class="btn" type="button" id="mmLeave">${role === 'host' ? 'Close room' : 'Leave room'}</button>
+    </div><div class="sheet-actions"><button class="btn primary" type="button" data-close>Back to the game</button></div>`);
+});
+$('modal').addEventListener('click', e => {
+  if (e.target === $('modal') || e.target.closest('[data-close]')) closeModal();
+  else if (e.target.closest('#mmRules')) openRules();
+  else if (e.target.closest('#mmScores')) openScores();
+  else if (e.target.closest('#mmResults')) openResults();
+  else if (e.target.closest('#mmLeave')) openLeave();
+  else if (e.target.closest('#mNew')) { closeModal(); act('next'); }
+  else if (e.target.closest('#mLobby')) { closeModal(); act('lobby'); }
+  else if (e.target.closest('#mLeave')) { closeModal(); leave(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+window.addEventListener('pagehide', () => { if (role === 'guest' && hostConn && hostConn.open) { try { hostConn.send({ t: 'away' }); } catch (e) { /* skip */ } } });
+window.addEventListener('beforeunload', e => { if (role === 'host' && conns.size && !window.GN_LEAVING) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ================= boot ================= */
+(function boot() {
+  const hashCode = (location.hash || '').replace('#', '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (hashCode.length === 4) $('hCode').value = hashCode;
+  const savedGuest = getItem(LS, 'dg-guest');
+  const savedHost = getItem(LS, 'dg-host');
+  render();
+  if (!onlineOK) return;
+  NET.then(() => {
+    if (role) return;
+    if (window.GN && GN.code()) { $('hName').value = GN.name(); if (GN.isHost()) createRoom(); else { $('hCode').value = GN.code(); joinFromForm(); } return; }
+    if (myName && savedHost && savedHost.code && hashCode === savedHost.code && netReady()) { reopenRoom(); return; }
+    if (myName && savedGuest && savedGuest.code && (!hashCode || hashCode === savedGuest.code) && netReady()) { joinRoom(savedGuest.code); return; }
+    if (hashCode.length === 4) { homeMsg = myName ? `Tap Join room to join room ${hashCode}.` : `Type your name, then tap Join room to join room ${hashCode}.`; renderHome(); }
+  });
+})();
+})();
+</script>
+
+</html>
